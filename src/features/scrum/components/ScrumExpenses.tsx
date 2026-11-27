@@ -26,14 +26,28 @@ type ExpensesResponse = { ok: boolean; items: ScrumExpense[] };
 // Gastos mensuales (14/11/2026, pedido explicito): lo que cuesta mantener el
 // negocio (Claude, servidor, YouTube Premium...). Cada gasto es un monto POR
 // MES y se descuenta de la ganancia mensual para dar la ganancia neta.
+// (27/11/2026, velocidad) Los gastos llegan con la carga principal y quedan
+// guardados aca: entrar a Clientes ya no vuelve a pedirlos.
+let cachedExpenses: ScrumExpense[] | null = null;
+
+export function primeScrumExpenses(items: ScrumExpense[] | undefined) {
+  cachedExpenses = items ?? null;
+}
+
 export function useScrumExpenses() {
-  const [expenses, setExpenses] = useState<ScrumExpense[]>([]);
+  const [expenses, setExpenses] = useState<ScrumExpense[]>(() => cachedExpenses ?? []);
+
+  const store = useCallback((items: ScrumExpense[]) => {
+    cachedExpenses = items;
+    setExpenses(items);
+  }, []);
 
   useEffect(() => {
+    if (cachedExpenses) return;
     let cancelled = false;
     requestJson<ExpensesResponse>("/scrum/expenses")
       .then((response) => {
-        if (!cancelled) setExpenses(response.items);
+        if (!cancelled) store(response.items);
       })
       .catch(() => {
         // Sin gastos cargados si falla: la ganancia neta queda igual a la bruta.
@@ -41,20 +55,20 @@ export function useScrumExpenses() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [store]);
 
   const save = useCallback(async (expense: { id?: number; description: string; amount: number }) => {
     const body = JSON.stringify({ description: expense.description, amount: expense.amount });
     const response = expense.id
       ? await requestJson<ExpensesResponse>(`/scrum/expenses/${expense.id}`, { method: "PATCH", body })
       : await requestJson<ExpensesResponse>("/scrum/expenses", { method: "POST", body });
-    setExpenses(response.items);
-  }, []);
+    store(response.items);
+  }, [store]);
 
   const remove = useCallback(async (expenseId: number) => {
     const response = await requestJson<ExpensesResponse>(`/scrum/expenses/${expenseId}`, { method: "DELETE" });
-    setExpenses(response.items);
-  }, []);
+    store(response.items);
+  }, [store]);
 
   const total = expenses.reduce((sum, expense) => sum + expense.amount, 0);
   return { expenses, total, save, remove };

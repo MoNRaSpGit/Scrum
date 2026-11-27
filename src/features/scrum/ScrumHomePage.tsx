@@ -7,6 +7,8 @@ import { ScrumClientsView } from "./components/ScrumClientsView";
 import { ScrumDurationModal } from "./components/ScrumDurationModal";
 import { ScrumHeader } from "./components/ScrumHeader";
 import { ScrumTimerEditModal } from "./components/ScrumTimerEditModal";
+import { primeScrumNotices, type ClientNotice } from "./components/ClientNoticePanel";
+import { primeScrumExpenses, type ScrumExpense } from "./components/ScrumExpenses";
 import { requestJson } from "./scrum.api";
 import { loadingPanelStyle, pageStyle, emptyStateStyle } from "./scrum.styles";
 import {
@@ -89,9 +91,16 @@ export function ScrumHomePage() {
     async function loadWorkspace() {
       try {
         setIsLoadingWorkspace(true);
-        // Deudas (/scrum/workspace sigue devolviendolas) ya no se usan en
-        // la pantalla -- se saco esa pestaña del rediseño (22/10/2026).
-        const response = await requestJson<{ ok: boolean; tasks: ScrumTask[]; clients: ClientBilling[] }>("/scrum/workspace");
+        // Todo lo que usa la pantalla llega en esta sola llamada.
+        const response = await requestJson<{
+          ok: boolean;
+          tasks: ScrumTask[];
+          clients: ClientBilling[];
+          expenses?: ScrumExpense[];
+          notices?: ClientNotice[];
+        }>("/scrum/workspace");
+        primeScrumExpenses(response.expenses);
+        primeScrumNotices(response.notices);
         setTasks(response.tasks || []);
         setClients(response.clients || []);
         setFeedbackMessage(null);

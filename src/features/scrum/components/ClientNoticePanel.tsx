@@ -6,7 +6,7 @@ import type { ClientBilling } from "../scrum.types";
 import { formatCurrency, formatDate, formatDateTime } from "../scrum.utils";
 
 type NoticeAppKey = "gym" | "distribuidora" | "eme" | "gaby" | "joker";
-type ClientNotice = {
+export type ClientNotice = {
   clientId: number;
   appKey: NoticeAppKey;
   appUsername: string;
@@ -14,6 +14,14 @@ type ClientNotice = {
   activatedAt: string | null;
   lastSeenAt: string | null;
 };
+// (27/11/2026, velocidad) Los avisos llegan con la carga principal: abrir una
+// ficha ya no hace una consulta al servidor.
+let cachedNotices: ClientNotice[] | null = null;
+
+export function primeScrumNotices(notices: ClientNotice[] | undefined) {
+  cachedNotices = notices ?? null;
+}
+
 // Avisos de demora y recibo por WhatsApp de un cliente (11/11/2026, pedido
 // explicito):
 // - "Aviso de demora": vincula al cliente con su usuario en la app y activa
@@ -50,12 +58,15 @@ export function ClientNoticePanel({ client, now }: { client: ClientBilling; now:
   const daysLeft = daysUntilDue(client.nextPaymentAt, now);
   const isOverdue = daysLeft < 0;
   const canRemind = !isOverdue && daysLeft <= REMINDER_DAYS_BEFORE;
-  const [notice, setNotice] = useState<ClientNotice | null>(null);
+  const [notice, setNotice] = useState<ClientNotice | null>(
+    () => cachedNotices?.find((entry) => entry.clientId === client.id) ?? null
+  );
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [receiptMessage, setReceiptMessage] = useState("");
 
   useEffect(() => {
+    if (cachedNotices) return;
     let cancelled = false;
     requestJson<{ notices: ClientNotice[] }>("/scrum/notices")
       .then((data) => {
@@ -84,6 +95,7 @@ export function ClientNoticePanel({ client, now }: { client: ClientBilling; now:
         body: JSON.stringify({ appKey: notice.appKey, appUsername: notice.appUsername, active: false })
       });
       setNotice(saved);
+      cachedNotices = cachedNotices?.map((entry) => (entry.clientId === saved.clientId ? saved : entry)) ?? null;
     } catch {
       setMessage("No se pudo guardar. Probá de nuevo.");
     } finally {
